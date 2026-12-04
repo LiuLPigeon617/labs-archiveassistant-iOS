@@ -42,18 +42,10 @@ private class JvmFileStore : PlatformFileStore {
 }
 
 /**
- * JVM has no app bundle; seed assets are resolved from the classpath so tests can supply fixtures.
+ * JVM has no app bundle; the Compose resource plugin puts `composeResources/files` on the classpath,
+ * so the shared reader finds the same seed assets the packaged targets do.
  */
 actual class BundledAssetReader {
-  actual suspend fun materialize(assetName: String, outputFileName: String): String? {
-    val store = platformFileStore()
-    val destination = "${store.itemsDir}/$outputFileName"
-    if (store.exists(destination)) return destination
-
-    val bytes =
-      this::class.java.classLoader.getResourceAsStream(assetName)?.use { it.readBytes() }
-        ?: return null
-    store.writeBytes(destination, bytes)
-    return destination
-  }
+  actual suspend fun materialize(assetName: String, outputFileName: String): String? =
+    materializeBundledAsset(assetName, outputFileName)
 }

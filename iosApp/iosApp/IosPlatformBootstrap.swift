@@ -55,12 +55,6 @@ enum IosPlatformBootstrap {
       return data.base64EncodedString()
     }
 
-    // Bundled mock assets are not shipped yet; returning nil makes materialize fall back to the
-    // item's existing source instead of failing.
-    bridge.bundleResourcePath = { name, ext in
-      Bundle.main.url(forResource: name, withExtension: ext.isEmpty ? nil : ext)?.path
-    }
-
     // The picker has to be presented by a view controller, which Kotlin/Native cannot reach, so the
     // presentation and the security-scope handling live in IosDocumentPickerHost.
     // Kotlin declares the callback as (String?) -> Unit, which Swift imports as (String?) -> KotlinUnit,

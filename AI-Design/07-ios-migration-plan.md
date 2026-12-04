@@ -951,6 +951,19 @@ Verified with `./gradlew :shared:compileKotlinDesktop :shared:desktopTest`, incr
    the two referenced calligraphic TTFs are too (12.9 MB; `ma_shan_zheng_regular` deliberately left
    behind, unreferenced). What remains is art referenced *only* by screens that have not been
    migrated yet. Read the size finding below before copying any of it.
+   ~~Bundle the seed documents.~~ **Done.** The 23 seed assets — 18 documents from `res/raw` and 5
+   screenshots from `res/drawable` — now live in `shared/src/commonMain/composeResources/files/`
+   (~12 KB total), which the Compose plugin compiles into every target: Android assets, the iOS app
+   bundle and the JVM classpath. That let all three `BundledAssetReader` actuals shrink to a
+   one-line delegation to `materializeBundledAsset` in `platform/BundledAssets.kt`, so the copy
+   rule (idempotent, null instead of throw when absent, no-op when the platform has nowhere to
+   persist) is written once. `IosNativeBridge.bundleResourcePath` and its `Bundle.main` assignment
+   in `IosPlatformBootstrap.swift` are gone: Gradle's `sync*ComposeResourcesForIos` task stages the
+   resource directory into the app bundle, so Swift no longer resolves asset paths at all.
+   **Verification note:** `BundledAssetsTest` calls the real `readBundledAsset` for all 23 names and
+   asserts non-empty bytes, so a renamed or forgotten file fails the build instead of leaving an
+   item silently without content. The iOS half still rests on CI, since the seeding path runs at
+   launch on a simulator.
 5. ~~Replace the placeholder hosted by `ComposeHostingViewController` with the real Compose entry
    point …~~ **Done in `be21549`**, and the SwiftUI shell around it was deleted in `c9b15a7` — see
    "The Compose root exists now" below.

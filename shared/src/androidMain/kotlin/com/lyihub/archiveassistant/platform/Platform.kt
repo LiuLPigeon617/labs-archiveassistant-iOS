@@ -49,27 +49,12 @@ private class AndroidFileStore : PlatformFileStore {
     File(path).takeIf { it.exists() }?.readBytes()
 }
 
+/**
+ * Seed assets come from the Compose resource pack rather than `res/raw`, so Android needs no
+ * `getIdentifier` lookup any more: the same `composeResources/files` entries are packaged into the
+ * Android assets by the resource plugin.
+ */
 actual class BundledAssetReader {
-  /**
-   * Copies a `res/raw` asset into private storage, matching the legacy Android behavior of
-   * `resolveMockResourcePaths()` in the old state store.
-   */
-  actual suspend fun materialize(assetName: String, outputFileName: String): String? {
-    val context = AndroidPlatformContext.require()
-    val store = platformFileStore()
-    val destination = "${store.itemsDir}/$outputFileName"
-    if (store.exists(destination)) return destination
-
-    val resId =
-      context.resources.getIdentifier(
-        assetName.substringBeforeLast('.'),
-        "raw",
-        context.packageName,
-      )
-    if (resId == 0) return null
-
-    val bytes = context.resources.openRawResource(resId).use { it.readBytes() }
-    store.writeBytes(destination, bytes)
-    return destination
-  }
+  actual suspend fun materialize(assetName: String, outputFileName: String): String? =
+    materializeBundledAsset(assetName, outputFileName)
 }

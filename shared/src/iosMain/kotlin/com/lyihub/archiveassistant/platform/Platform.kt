@@ -23,7 +23,6 @@ object IosNativeBridge {
 
   /** Private directory for persisted state payloads; a subdirectory of the app support directory. */
   var stateDir: (() -> String)? = null
-  var bundleResourcePath: ((name: String, ext: String) -> String?)? = null
 
   /**
    * Presents the system document picker and reports the chosen path, or null when cancelled.
@@ -87,23 +86,11 @@ private class IosFileStore : PlatformFileStore {
 /**
  * Locates a bundled resource and copies it into private storage.
  *
- * Swift resolves the resource path through `Bundle.main`; Kotlin then copies the bytes through the
- * shared [PlatformFileStore]. All Foundation interaction stays on the Swift side.
+ * The bytes come from the Compose resource pack, which the Gradle plugin stages into the app bundle
+ * (`compose-resources`) for iOS as well; [materializeBundledAsset] is the single implementation every
+ * target shares. Nothing here needs Foundation, so Swift only supplies file I/O.
  */
 actual class BundledAssetReader actual constructor() {
-  actual suspend fun materialize(assetName: String, outputFileName: String): String? {
-    val store = platformFileStore()
-    if (store.itemsDir.isBlank()) return null
-
-    val destination = "${store.itemsDir}/$outputFileName"
-    if (store.exists(destination)) return destination
-
-    val name = assetName.substringBeforeLast('.')
-    val ext = assetName.substringAfterLast('.', "")
-    val sourcePath = IosNativeBridge.bundleResourcePath?.invoke(name, ext) ?: return null
-    val bytes = IosNativeBridge.callRead(sourcePath) ?: return null
-
-    store.writeBytes(destination, bytes)
-    return destination
-  }
+  actual suspend fun materialize(assetName: String, outputFileName: String): String? =
+    materializeBundledAsset(assetName, outputFileName)
 }
