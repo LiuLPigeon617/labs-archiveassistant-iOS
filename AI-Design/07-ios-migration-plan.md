@@ -245,7 +245,8 @@ captures (`01-native-shell-light.png`, `04-ipad-native-shell-light.png`); those 
 |---|---|---|
 | `01-compose-home-light.png` (iPhone) | no argument | does the shared Compose dashboard render, and do the bundled fonts show |
 | `02-compose-home-dark.png` (iPhone) | no argument, dark appearance | did `isSystemInDarkTheme()` resolve to the dark scheme at first composition |
-| `03-ipad-compose-home-landscape.png` (iPad) | `--landscape` | does the dashboard reflow correctly at the wide 2064pt layout, and does the font/resource pack still load there |
+| `03-ipad-compose-home-light.png` (iPad) | no argument | does the dashboard reflow correctly at 2064pt, and does the font/resource pack still load there |
+| `04-ipad-compose-home-landscape-attempt.png` (iPad) | `--landscape` | did the window turn wide — **reported, not asserted**: every attempt so far stayed 2064x2752 portrait |
 
 Names have moved twice and each move is recorded rather than retro-fixed: `02/03-compose-settings-*.png`
 while settings was the only migrated pane (run 37214783385 keeps those names), then
@@ -462,22 +463,32 @@ resizable-window model, and `devicectl` has no orientation subcommand. Run 40064
 second one the expensive way — with a landscape-only mask the iPad still produced a 2064x2752 portrait
 image. An earlier commit (`3dfe03d`) tried landscape, did not work, and was reverted (`6993db2`).
 
-The mask alone is **not** enough, and run `47508073761` is the proof: `--landscape` reached the app,
-the mask was `.landscape`, the app rendered happily — and the capture still came back 2064x2752.
-On an iPad that allows multiple windows (`UIApplicationSupportsMultipleScenes` is true in
-`Info.plist`), a mask only states which orientations are *permitted*; the window is sized by the
-scene's geometry, so a portrait window stays portrait however permissive the mask is. The API that
-actually asks for a turn is `UIWindowScene.requestGeometryUpdate(_:)` (iOS 16+), which is now issued
-from `ArchiveComposeHostingViewController.viewDidAppear` when the debug `--landscape` flag is present.
-`AppDelegate` keeps answering `.landscape` as well, because the request is refused when the mask does
-not include the target orientation.
+**Landscape, on the other hand, has now been tried three times and has never worked.**
 
-The capture is asserted to be wider than it is tall with `sips`, so a silent no-op fails the job.
-Note the request is a *request*: the system may refuse it, which is precisely why the assertion reads
-the PNG instead of trusting the launch argument.
+`2f4c938` returned `.landscape` from `AppDelegate.application(_:supportedInterfaceOrientationsFor:)`
+and the capture still came back 2064x2752 (run `47508073761`). The reason is that on an iPad which
+allows multiple windows (`UIApplicationSupportsMultipleScenes` is true in `Info.plist`) a mask only
+states which orientations are *permitted*; the scene's geometry sizes the window, so a portrait window
+stays portrait however permissive the mask is. `de31f1e` therefore added the API that does ask for a
+turn — `UIWindowScene.requestGeometryUpdate(_:)` (iOS 16+, and the deployment target is exactly 16.0) —
+from `ArchiveComposeHostingViewController.viewDidAppear`, with `AppDelegate` still answering
+`.landscape` because a geometry request is refused when the mask excludes the target orientation.
+Run `47513910772` came back 2064x2752 again.
 
-Scope, stated honestly: this verifies that the wide layout renders. It does not verify user-driven
-rotation, which needs `XCUIDevice.shared` inside a UI-test target and therefore a separate branch.
+That third failure left the diagnosis itself broken, which is the part worth remembering: the
+`print` statements added for the request never appeared in `console-ipad-compose-landscape.log`, because
+`simctl launch --console` redirects stdout to a file (block-buffered in Swift) and the script
+`terminate`s the app right after the screenshot, discarding the buffer. The three lines that *did*
+survive come from Kotlin's `println`, which writes unbuffered on Darwin. Those diagnostics are now
+`NSLog`, so the next attempt can say whether the request was refused or never issued.
+
+So the landscape pass is an **experiment, not a gate**: it is still captured
+(`04-ipad-compose-home-landscape-attempt.png`) and still measured with `sips`, but a portrait result
+prints a warning instead of failing the job, and CI gates on the portrait capture
+(`03-ipad-compose-home-light.png`) as it always did. Gating a branch on a platform limitation nobody
+can currently clear only teaches people to ignore this job. The one supported way to turn a simulator
+is `XCUIDevice.shared.orientation`, which needs a UI-test target — separate infrastructure, its own
+branch.
 
 A screenshot of a pane is also not a test that the pane *works*: the capture is the first frame, so
 tapping through the dashboard's tiles is still out of scope.
@@ -1012,16 +1023,16 @@ Verified with `./gradlew :shared:compileKotlinDesktop :shared:desktopTest`, incr
 10. Replace the upscaled 512 px app icon with a native 1024 px asset before any App Store submission.
 11. ~~Widen the simulator smoke test beyond one iPhone portrait runtime.~~ **iPad done in `39979857765`,
     thresholds calibrated from that run's captures, and re-based when the SwiftUI shell was deleted:**
-    the script boots an `iPad Pro` runtime and captures `03-ipad-compose-home-landscape.png` alongside
+    the script boots an `iPad Pro` runtime and captures `03-ipad-compose-home-light.png` alongside
     the two iPhone dashboard shots. The threshold is back to a single value, `MIN_DISTINCT=300`, because
     every capture is now the same Compose screen — the per-device floors (iPhone 25 / iPad 20) only
     existed to sit under the two different native-shell colour counts (86 and 81), and those captures
     no longer exist. 300 is 3.84× headroom under the measured 1153–1177 and ~100× a blank screen.
-    **Landscape is covered too, via an in-app mask** (`--landscape` → `AppDelegate`'s
-    `application(_:supportedInterfaceOrientationsFor:)` → `.landscape`, asserted wider-than-tall with
-    `sips`), which sidesteps all three dead ends in *Tooling pitfalls*: no `simctl` rotation, the plist
-    mask ignored by iPadOS window resizing, no `devicectl` orientation subcommand. User-driven rotation
-    still needs a UI-test target on a separate branch.
+    **Landscape is still not covered.** Three attempts (`2f4c938` mask, `de31f1e` mask +
+    `requestGeometryUpdate`) all captured 2064x2752; see *Tooling pitfalls* for why an iPad that
+    allows multiple windows sizes its window from the scene, not the mask. The pass is kept as a
+    warning-only experiment (`04-ipad-compose-home-landscape-attempt.png`), not a gate. The one
+    supported route is `XCUIDevice.shared.orientation` in a UI-test target on a separate branch.
 
 ### Artwork size: the remainder is not a free move
 

@@ -66,12 +66,12 @@ final class ArchiveComposeHostingViewController: UIViewController {
   private func requestLandscapeIfAsked() {
     guard LaunchOptions.forceLandscape else { return }
     guard let scene = view.window?.windowScene else {
-      print("[landscape] no window scene yet; the orientation request cannot be issued.")
+      NSLog("[landscape] no window scene yet; the orientation request cannot be issued.")
       return
     }
-    print("[landscape] requesting landscape geometry on \(scene.session.persistentIdentifier)")
+    NSLog("[landscape] requesting landscape geometry on %@", scene.session.persistentIdentifier)
     scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape)) { error in
-      print("[landscape] the geometry update was refused: \(error.localizedDescription)")
+      NSLog("[landscape] the geometry update was refused: %@", error.localizedDescription)
     }
   }
 
