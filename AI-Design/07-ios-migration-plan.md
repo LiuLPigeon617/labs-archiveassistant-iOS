@@ -245,7 +245,7 @@ captures (`01-native-shell-light.png`, `04-ipad-native-shell-light.png`); those 
 |---|---|---|
 | `01-compose-home-light.png` (iPhone) | no argument | does the shared Compose dashboard render, and do the bundled fonts show |
 | `02-compose-home-dark.png` (iPhone) | no argument, dark appearance | did `isSystemInDarkTheme()` resolve to the dark scheme at first composition |
-| `03-ipad-compose-home-light.png` (iPad) | no argument | does the dashboard reflow correctly at 2064pt, and does the font/resource pack still load there |
+| `03-ipad-compose-home-landscape.png` (iPad) | `--landscape` | does the dashboard reflow correctly at the wide 2064pt layout, and does the font/resource pack still load there |
 
 Names have moved twice and each move is recorded rather than retro-fixed: `02/03-compose-settings-*.png`
 while settings was the only migrated pane (run 37214783385 keeps those names), then
@@ -451,17 +451,27 @@ drawables actually cost — 12,917,432 bytes of TTF plus ~1.48 MB of drawables, 
 `compose-resources`. So "the fonts dominate the IPA" only becomes true once they are genuinely packaged,
 which is exactly what this section had to fix first.
 
-**iPad is covered now; landscape is not, and will not be by this script.** The iPad pass boots an
-`iPad Pro` runtime and captures its native shell and Compose tree (run 39979857765: 2064x2752, 81 and
-1177 distinct colours), so the `NavigationSplitView` layout — the reason `TARGETED_DEVICE_FAMILY` is
-`"1,2"` — is finally on screen in CI.
+**iPad is covered, and so is landscape now.** The iPad pass boots an `iPad Pro` runtime and captures
+its Compose tree (run 39979857765 put the earlier native shell on screen at 2064x2752, 81 and 1177
+distinct colours), so the wide layout — the reason `TARGETED_DEVICE_FAMILY` is `"1,2"` — is finally on
+screen in CI.
 
-Landscape is *not* covered and the three obvious routes are dead ends rather than untried options:
-`simctl` has no rotation command, the app's own orientation mask is ignored on iPadOS' resizable-window
-model, and `devicectl` has no orientation subcommand. Run 40064146914 proved the second one the
-expensive way — with a landscape-only mask the iPad still produced a 2064x2752 portrait image. Rotating
-through `XCUIDevice.shared` requires a UI-test target, so it waits on a separate branch. The commit
-that tried landscape lived on this branch and was reverted (`6993db2`).
+The three obvious routes to landscape are still dead ends, and that is what shapes the current
+approach: `simctl` has no rotation command, the app's own orientation mask is ignored on iPadOS'
+resizable-window model, and `devicectl` has no orientation subcommand. Run 40064146914 proved the
+second one the expensive way — with a landscape-only mask the iPad still produced a 2064x2752 portrait
+image. An earlier commit (`3dfe03d`) tried landscape, did not work, and was reverted (`6993db2`).
+
+What works is answering the mask from inside the app, where UIKit consults it *before* the first
+frame: `--landscape` on the `simctl launch` command line makes
+`AppDelegate.application(_:supportedInterfaceOrientationsFor:)` return `.landscape` (the plist already
+allows every orientation, so the default branch restores that set), and `ComposeHostingViewController`
+forwards its child's mask rather than hard-coding one. The capture is then asserted to be wider than
+it is tall with `sips`, so a silent no-op fails the job instead of publishing a portrait image nobody
+re-reads.
+
+Scope, stated honestly: this verifies that the wide layout renders. It does not verify user-driven
+rotation, which needs `XCUIDevice.shared` inside a UI-test target and therefore a separate branch.
 
 A screenshot of a pane is also not a test that the pane *works*: the capture is the first frame, so
 tapping through the dashboard's tiles is still out of scope.
@@ -996,14 +1006,16 @@ Verified with `./gradlew :shared:compileKotlinDesktop :shared:desktopTest`, incr
 10. Replace the upscaled 512 px app icon with a native 1024 px asset before any App Store submission.
 11. ~~Widen the simulator smoke test beyond one iPhone portrait runtime.~~ **iPad done in `39979857765`,
     thresholds calibrated from that run's captures, and re-based when the SwiftUI shell was deleted:**
-    the script boots an `iPad Pro` runtime and captures `03-ipad-compose-home-light.png` alongside the
-    two iPhone dashboard shots. The threshold is back to a single value, `MIN_DISTINCT=300`, because
+    the script boots an `iPad Pro` runtime and captures `03-ipad-compose-home-landscape.png` alongside
+    the two iPhone dashboard shots. The threshold is back to a single value, `MIN_DISTINCT=300`, because
     every capture is now the same Compose screen — the per-device floors (iPhone 25 / iPad 20) only
     existed to sit under the two different native-shell colour counts (86 and 81), and those captures
     no longer exist. 300 is 3.84× headroom under the measured 1153–1177 and ~100× a blank screen.
-    **Landscape stays out**, for the reasons in *Tooling pitfalls*: no `simctl` rotation, the app mask
-    ignored by iPadOS window resizing, no `devicectl` orientation subcommand. It needs a UI-test target
-    on a separate branch.
+    **Landscape is covered too, via an in-app mask** (`--landscape` → `AppDelegate`'s
+    `application(_:supportedInterfaceOrientationsFor:)` → `.landscape`, asserted wider-than-tall with
+    `sips`), which sidesteps all three dead ends in *Tooling pitfalls*: no `simctl` rotation, the plist
+    mask ignored by iPadOS window resizing, no `devicectl` orientation subcommand. User-driven rotation
+    still needs a UI-test target on a separate branch.
 
 ### Artwork size: the remainder is not a free move
 

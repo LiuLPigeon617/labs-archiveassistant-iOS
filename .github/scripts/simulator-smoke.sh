@@ -361,12 +361,18 @@ wc -l < "$ARTIFACT_DIR/app-log-iphone.txt" | tr -d ' ' | sed 's/$/ lines capture
 # topic list reflow, and the calligraphic fonts are asked for at other sizes. Capturing it is the
 # cheapest way to notice that broke, because nothing on a phone would show it.
 #
-# Landscape is deliberately not attempted here. `simctl` has no rotation command at all, and the
-# app's own orientation mask is ignored on iPadOS' resizable-window model, so this pass captures
-# portrait. Run 40064146914 proved it: with a landscape-only mask the iPad still produced a
-# 2064x2752 image. A UI-test target that rotates the simulator through `XCUIDevice.shared` lives
-# on a separate branch; until that lands, capture what the runner can actually produce instead of
-# asserting an orientation it cannot set.
+# Landscape is captured from inside the app, not requested from the simulator. Neither lever the
+# script could pull exists on the runner: `simctl` has no rotation command, and the Info.plist mask
+# alone is ignored on iPadOS' resizable-window model (run 40064146914 proved that the expensive way:
+# with a landscape-only plist the iPad still produced a 2064x2752 portrait image).
+#
+# So `--landscape` is passed to `simctl launch`, `AppDelegate` answers
+# `application(_:supportedInterfaceOrientationsFor:)` with `.landscape`, and UIKit lays the window
+# out wide before the first frame. The capture is then asserted to be wider than it is tall, which
+# is what turns a silent no-op back into a hard failure instead of an artifact nobody re-reads.
+#
+# What this verifies is the wide layout, not user-driven rotation: `XCUIDevice.shared` rotation
+# needs a UI-test target and lives on a separate branch.
 if [ "$RUN_IPAD" != "0" ]; then
   prepare_device iPad '^iPad Pro' ipad
   IPAD_NAME="$DEVICE_NAME"
@@ -374,9 +380,26 @@ if [ "$RUN_IPAD" != "0" ]; then
 
   xcrun simctl ui "$UDID" appearance light >/dev/null 2>&1 || true
 
-  log "iPad 1/1 dashboard, light appearance"
-  capture_phase "iPad dashboard" "$ARTIFACT_DIR/console-ipad-compose-light.log" \
-    "$COMPOSE_SETTLE_SECONDS" 03-ipad-compose-home-light.png
+  log "iPad 1/1 dashboard, light appearance, landscape"
+  capture_phase "iPad dashboard (landscape)" "$ARTIFACT_DIR/console-ipad-compose-landscape.log" \
+    "$COMPOSE_SETTLE_SECONDS" 03-ipad-compose-home-landscape.png --landscape
+
+  # A portrait capture still satisfies every pixel check, so the orientation is asserted rather than
+  # assumed. `sips` ships with macOS and reports the pixel dimensions without decoding the image.
+  IPAD_SHOT="$ARTIFACT_DIR/03-ipad-compose-home-landscape.png"
+  if [ ! -f "$IPAD_SHOT" ]; then
+    die "the landscape iPad capture is missing at $IPAD_SHOT; the launch never produced a screenshot."
+  fi
+  IPAD_W=$(sips -g pixelWidth "$IPAD_SHOT" | awk '/pixelWidth/ {print $2}')
+  IPAD_H=$(sips -g pixelHeight "$IPAD_SHOT" | awk '/pixelHeight/ {print $2}')
+  echo "iPad capture dimensions: ${IPAD_W}x${IPAD_H}"
+  if [ -z "$IPAD_W" ] || [ -z "$IPAD_H" ]; then
+    die "could not read the landscape capture's dimensions with sips; the orientation assertion cannot run."
+  fi
+  if [ "$IPAD_W" -le "$IPAD_H" ]; then
+    die "iPad capture is ${IPAD_W}x${IPAD_H} (portrait). --landscape did not reach UIKit - the wide layout was never rendered."
+  fi
+  echo "iPad capture is landscape (${IPAD_W} > ${IPAD_H})."
 
   log "iPad app log (last 3 minutes)"
   xcrun simctl spawn "$UDID" log show --last 3m --style compact \
