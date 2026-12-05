@@ -389,6 +389,27 @@ fails the build rather than shipping: the simulator job checks its `.app`, and t
 `Payload` app that goes into the archive — at least one `.ttf` under `compose-resources`, plus the plist
 key. Checking the artifact people actually install matters more than checking the one under test.
 
+**Third real find (run 43591029339): a launch that never lands was not covered by the retry allowance.**
+The IPA job was green; the simulator job failed with `dashboard (light): the app did not start within
+25s`. The artifact and the CI log agree on the shape: `console-compose-light.log` was empty, the
+launchd list printed `(none)`, and `crashes.txt` was empty — the app was installed, `simctl launch`
+was issued, and nothing ever came up. No crash, so no report; no process, so no screenshot worth taking.
+
+The retry that already existed could not help, and the reason is worth keeping: `capture_phase` allowed
+one relaunch *only when a launch succeeded and then died*, because `assert_running` **died** itself on
+the 25-second timeout. A launch that never lands therefore took the job down on the first attempt, even
+though the script's own notes record this exact shape as a known flake (run 40062440293, dark phase,
+"the app was simply gone"). The failure was a loaded runner, not the UI: the same commit's IPA job and
+the preceding `3d7ddf1`/run `43569838067` were both green.
+
+The fix moves the retry policy into one place: `assert_running` now returns 1 instead of dying, and
+`capture_phase` treats a failed launch exactly like a dead one — warn, check for a crash report (a real
+crash still fails immediately, because the report is the finding), and relaunch once; only two
+consecutive failed launches fail the job. Both jobs also gained a `timeout-minutes` ceiling (120 for the
+IPA, 60 for the smoke test): a cold release run has taken 1h29m, and without a ceiling a wedged
+Gradle/Xcode process would hold a macOS runner for the 6h default while macOS capacity is already the
+thing that queues these jobs.
+
 **First green run with the Compose tree actually on screen (run 37214783385, commit `4b0547c`).** Both
 jobs pass. The simulator job reports 3 screenshots, 0 crash reports, and the images are the first real
 evidence of what the shared UI looks like on iOS: the settings pane renders with the Sanxingdui

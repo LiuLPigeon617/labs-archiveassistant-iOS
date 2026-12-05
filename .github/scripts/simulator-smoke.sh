@@ -266,7 +266,14 @@ assert_running() {
   cat "$console_log" 2>/dev/null || true
   echo "=== launchd jobs matching the bundle id ==="
   xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -i archive || echo "(none)"
-  die "$what: the app did not start within 25s; screenshots would have shown the home screen."
+
+  # Return 1 instead of dying: the caller owns the retry policy. Run 43591029339 reached exactly this
+  # branch on a loaded runner - empty console log, no launchd job, no crash report - and the die()
+  # that used to live here killed the job before capture_phase's relaunch allowance could apply. That
+  # allowance therefore only ever covered a launch that succeeded and then died, which is the rarer
+  # of the two shapes. A launch that never lands is the documented flake (see the note below), so it
+  # gets the same single retry.
+  return 1
 }
 
 # A phase can also end with the app simply *gone*: no crash report, a console log that stops after the
@@ -288,7 +295,17 @@ capture_phase() { # <label> <console log> <settle seconds> <png name> [launch ar
 
   while [ "$attempt" -le 2 ]; do
     start_app "$console_log" "$@"
-    assert_running "$label" "$console_log"
+
+    if ! assert_running "$label" "$console_log"; then
+      echo "::warning::$label: the app did not start within 25s."
+      stop_app
+      check_no_crash "$label phase" "$console_log"
+      [ "$attempt" -lt 2 ] || die "$label: the app did not start within 25s on two consecutive launches; screenshots would have shown the simulator home screen."
+      echo "::warning::$label: no crash report, so this was a failed launch rather than a crash. Relaunching once."
+      attempt=$((attempt + 1))
+      continue
+    fi
+
     sleep "$settle"
 
     if xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q "$BUNDLE_ID"; then

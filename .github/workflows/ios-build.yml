@@ -38,6 +38,9 @@ jobs:
   ios-build:
     name: Build unsigned IPA
     runs-on: macos-15
+    # A cold release run has taken 1h29m. Without a ceiling a wedged Gradle/Xcode process holds the
+    # macOS runner for the 6h default, and macOS capacity is already what queues these jobs.
+    timeout-minutes: 120
 
     steps:
       - name: Checkout
@@ -250,6 +253,7 @@ jobs:
   ios-simulator-smoke:
     name: Simulator smoke (screenshots)
     runs-on: macos-15
+    timeout-minutes: 60
 
     steps:
       - name: Checkout

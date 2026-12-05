@@ -142,7 +142,7 @@ rg 'Math\.|String\.format|\.format\(|Locale|System\.(currentTimeMillis|nanoTime)
 
 iOS 产物由 `.github/workflows/ios-build.yml` 在 macOS runner 上构建，产出未签名的 IPA 作为构建产物；也可以在装有 Xcode 的 macOS 上打开 `iosApp/iosApp.xcodeproj` 构建。
 
-该工作流包含两个并行作业：`Build unsigned IPA` 产出未签名 IPA，`Simulator smoke (screenshots)` 构建模拟器版本、安装到模拟器并实际启动截图。截图作业由 `.github/scripts/simulator-smoke.sh` 驱动，会用 `.github/scripts/check-screenshot.swift` 检查每张图是否「确实画了东西」——它只能发现空白或纯色画面，不能判断布局对错，所以产物里的截图本身才是要看的东西。在装有 Xcode 的 macOS 上可以手工复现同一路径：
+该工作流包含两个并行作业：`Build unsigned IPA`（上限 120 分钟）产出未签名 IPA，`Simulator smoke (screenshots)`（上限 60 分钟）构建模拟器版本、安装到模拟器并实际启动截图。两个作业都设了时长上限：一次冷启动的发布构建跑过 1 小时 29 分，没有上限时卡住的 Gradle/Xcode 会占满 macOS runner 的 6 小时默认值，而 macOS 容量本身就是这些作业排队的原因。截图作业由 `.github/scripts/simulator-smoke.sh` 驱动，会用 `.github/scripts/check-screenshot.swift` 检查每张图是否「确实画了东西」——它只能发现空白或纯色画面，不能判断布局对错，所以产物里的截图本身才是要看的东西。在装有 Xcode 的 macOS 上可以手工复现同一路径：
 
 ```bash
 xcrun simctl launch booted com.lyihub.archiveassistant
