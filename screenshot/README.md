@@ -21,6 +21,8 @@
 .github/scripts/fetch-smoke-screenshots.sh --list
 ```
 
+**本机已知问题**：脚本内部用 `gh run download` 抓产物，在这台机器的代理下必然超时（16–25 MB 的 zip 八次全 240s 超时），结果只落下几个非 png 文件。可靠的替代是 `curl -L` 打 `https://api.github.com/repos/LiuLPigeon617/labs-archiveassistant-iOS/actions/artifacts/<id>/zip`（配合 `-C -` 断点续传），再用 `python -c "import zipfile; zipfile.ZipFile('x.zip').extractall('out')"` 解压——本机 bash 没有 `unzip`。
+
 Windows 上用 Git bash 执行：
 
 ```bash
@@ -34,6 +36,8 @@ Windows 上用 Git bash 执行：
 按 run id 数值排序而不是按文件时间：run id 单调递增，等价于「按抓取时间」，而且不依赖复制或检出过程是否保留了时间戳。
 
 每次归档只保留这些文件：`*.png`、`summary.md`、`screenshot-checks.txt`、`crashes.txt`、`app-log-*.txt`、`console-*.log`。xcodebuild 日志不保留——体积大，而且随时能在 run 页面重新看到。
+
+一次冒烟现在是四张图：`01` iPhone 浅色、`02` iPhone 深色、`03` iPad 竖屏（CI 把关的那张）、`04` iPad 横屏尝试。`04` 只报告不把关——iPad 在可多窗口模式下由系统禁止程序改方向（`当前窗口模式不允许以编程方式更改界面方向`），所以它至今都是竖屏，看到它是竖屏并不代表回归。
 
 ## 失败时也可以抓
 
