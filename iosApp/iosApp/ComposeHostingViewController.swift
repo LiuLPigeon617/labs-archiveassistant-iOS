@@ -17,6 +17,13 @@ import UIKit
 /// own supported orientations, and this module's `Info.plist` allows iPad multitasking, so a
 /// container that inherited the default (portrait-only) rules would silently break landscape. The
 /// overrides forward to the child instead of hard-coding a set.
+///
+/// Landscape note: forwarding the orientation mask is not enough on an iPad that allows multiple
+/// windows. On iPadOS a mask only says which orientations are *permitted*; the window is sized by
+/// the scene geometry, so a portrait window stays 2064x2752 however permissive the mask is. Run
+/// 47508073761 proved that the expensive way. The only API that actually asks the window to turn is
+/// `UIWindowScene.requestGeometryUpdate(_:)` (iOS 16+), which is why `viewDidAppear` calls it when
+/// the smoke test passed `--landscape`.
 final class ArchiveComposeHostingViewController: UIViewController {
   private let compose: UIViewController
 
@@ -43,6 +50,29 @@ final class ArchiveComposeHostingViewController: UIViewController {
       compose.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
     ])
     compose.didMove(toParent: self)
+  }
+
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    requestLandscapeIfAsked()
+  }
+
+  /// Asks the window scene for a landscape geometry when the smoke test launched with `--landscape`.
+  ///
+  /// This is deliberately a *request*: the system may refuse it (multitasking rules, a user grab,
+  /// a stage-manager layout), which is exactly why the smoke test asserts the captured PNG's width
+  /// against its height instead of trusting the launch argument. Nothing in the product calls this
+  /// path - it is gated on a debug flag that no shipping code passes.
+  private func requestLandscapeIfAsked() {
+    guard LaunchOptions.forceLandscape else { return }
+    guard let scene = view.window?.windowScene else {
+      print("[landscape] no window scene yet; the orientation request cannot be issued.")
+      return
+    }
+    print("[landscape] requesting landscape geometry on \(scene.session.persistentIdentifier)")
+    scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape)) { error in
+      print("[landscape] the geometry update was refused: \(error.localizedDescription)")
+    }
   }
 
   override var supportedInterfaceOrientations: UIInterfaceOrientationMask {

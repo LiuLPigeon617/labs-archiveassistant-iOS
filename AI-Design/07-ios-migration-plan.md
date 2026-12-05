@@ -462,13 +462,19 @@ resizable-window model, and `devicectl` has no orientation subcommand. Run 40064
 second one the expensive way — with a landscape-only mask the iPad still produced a 2064x2752 portrait
 image. An earlier commit (`3dfe03d`) tried landscape, did not work, and was reverted (`6993db2`).
 
-What works is answering the mask from inside the app, where UIKit consults it *before* the first
-frame: `--landscape` on the `simctl launch` command line makes
-`AppDelegate.application(_:supportedInterfaceOrientationsFor:)` return `.landscape` (the plist already
-allows every orientation, so the default branch restores that set), and `ComposeHostingViewController`
-forwards its child's mask rather than hard-coding one. The capture is then asserted to be wider than
-it is tall with `sips`, so a silent no-op fails the job instead of publishing a portrait image nobody
-re-reads.
+The mask alone is **not** enough, and run `47508073761` is the proof: `--landscape` reached the app,
+the mask was `.landscape`, the app rendered happily — and the capture still came back 2064x2752.
+On an iPad that allows multiple windows (`UIApplicationSupportsMultipleScenes` is true in
+`Info.plist`), a mask only states which orientations are *permitted*; the window is sized by the
+scene's geometry, so a portrait window stays portrait however permissive the mask is. The API that
+actually asks for a turn is `UIWindowScene.requestGeometryUpdate(_:)` (iOS 16+), which is now issued
+from `ArchiveComposeHostingViewController.viewDidAppear` when the debug `--landscape` flag is present.
+`AppDelegate` keeps answering `.landscape` as well, because the request is refused when the mask does
+not include the target orientation.
+
+The capture is asserted to be wider than it is tall with `sips`, so a silent no-op fails the job.
+Note the request is a *request*: the system may refuse it, which is precisely why the assertion reads
+the PNG instead of trusting the launch argument.
 
 Scope, stated honestly: this verifies that the wide layout renders. It does not verify user-driven
 rotation, which needs `XCUIDevice.shared` inside a UI-test target and therefore a separate branch.
